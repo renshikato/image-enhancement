@@ -3,45 +3,90 @@ import os
 import sys
 
 # ----------- 設定値 -----------
-alpha = 5  # Contrast coefficient
-beta = 0    # Brightness adjustment value 
-output_suffix = '_adjusted'  # Suffix to add to output image filenames
+alpha = 1.5  # コントラストの係数
+beta = 0.0   # 明るさの調整値
 # ----------------------------
 
-def adjust_contrast_in_folder(folder_path):
-    if not os.path.isdir(folder_path):
-        print(f"[ERROR] folder is not exist: {folder_path}")
+def process_subfolders(main_folder_path):
+    """
+    指定されたメインフォルダ内の各サブフォルダにある画像を処理する。
+    """
+    # 1. メインフォルダの存在チェック
+    if not os.path.isdir(main_folder_path):
+        print(f"[ERROR] 指定されたフォルダが存在しません: {main_folder_path}")
         return
 
-    image_files = [f for f in os.listdir(folder_path)
-                if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]
+    # 2. メイン出力フォルダのパスを生成
+    #    （指定されたフォルダと同じ階層に'ADJUSTED'フォルダを作成）
+    norm_path = os.path.normpath(main_folder_path)
+    parent_dir = os.path.dirname(norm_path)
+    # 親ディレクトリがない場合（カレントディレクトリ直下）も考慮
+    main_output_folder = os.path.join(parent_dir, "ADJUSTED")
+    
+    print(f"[INFO] メイン出力フォルダ: {main_output_folder}")
 
-    if not image_files:
-        print("[INFO] Target images not found")
+    # 3. メインフォルダ内のサブフォルダをスキャン
+    try:
+        # os.scandirを使用して効率的にディレクトリのみをリストアップ
+        subfolders = [entry for entry in os.scandir(main_folder_path) if entry.is_dir()]
+    except OSError as e:
+        print(f"[ERROR] フォルダをスキャンできませんでした: {e}")
         return
 
-    output_folder = os.path.join(folder_path, 'adjusted')
-    os.makedirs(output_folder, exist_ok=True)
+    if not subfolders:
+        print(f"[INFO] 処理対象のサブフォルダが見つかりませんでした: {main_folder_path}")
+        return
 
-    for filename in image_files:
-        filepath = os.path.join(folder_path, filename)
-        image = cv2.imread(filepath)
+    # 4. 各サブフォルダをループ処理
+    for subfolder_entry in subfolders:
+        input_subfolder_path = subfolder_entry.path
+        subfolder_name = subfolder_entry.name
+        print(f"\n--- 処理中: {subfolder_name} ---")
 
-        if image is None:
-            print(f"[WARNING] Unable to load image: {filename}")
+        # 5. 対応する出力サブフォルダを作成
+        output_subfolder_path = os.path.join(main_output_folder, subfolder_name)
+        os.makedirs(output_subfolder_path, exist_ok=True)
+
+        # 6. サブフォルダ内の画像ファイルを処理
+        try:
+            image_files = [f for f in os.listdir(input_subfolder_path)
+                           if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp'))]
+            
+            # ファイルリストを名前の昇順でソート
+            image_files.sort()
+            
+        except OSError as e:
+            print(f"[ERROR] 画像ファイルをリストできませんでした: {e}")
+            continue  # 次のサブフォルダへ
+
+        if not image_files:
+            print("[INFO] このフォルダに処理対象の画像はありません。")
             continue
 
-        adjusted = cv2.convertScaleAbs(image, alpha=alpha, beta=beta)
+        for filename in image_files:
+            input_filepath = os.path.join(input_subfolder_path, filename)
+            output_filepath = os.path.join(output_subfolder_path, filename)
 
-        name, ext = os.path.splitext(filename)
-        output_path = os.path.join(output_folder, f"{name}{output_suffix}{ext}")
-        cv2.imwrite(output_path, adjusted)
-        print(f"[OK] Output: {output_path}")
+            try:
+                image = cv2.imread(input_filepath)
+                if image is None:
+                    print(f"[WARNING] 画像を読み込めませんでした (スキップ): {filename}")
+                    continue
+
+                # コントラスト調整を実行
+                adjusted = cv2.convertScaleAbs(image, alpha=alpha, beta=beta)
+                
+                # 処理後の画像を保存
+                cv2.imwrite(output_filepath, adjusted)
+                print(f"[OK] 出力: {output_filepath}")
+
+            except Exception as e:
+                print(f"[ERROR] ファイル処理中にエラーが発生しました {filename}: {e}")
 
 if __name__ == '__main__':
     if len(sys.argv) != 2:
-        print("[USAGE] python contrastAdjust.py <folder_path>")
+        print("[USAGE] python contrastAdjust.py <source_folder_path>")
         sys.exit(1)
 
-    folder = sys.argv[1]
-    adjust_contrast_in_folder(folder)
+    folder_to_process = sys.argv[1]
+    process_subfolders(folder_to_process)
